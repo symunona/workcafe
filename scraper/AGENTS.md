@@ -81,6 +81,7 @@ Image scrapers use Playwright (Chromium). Known failure modes:
 - **Silent hang**: body read can block forever if `AbortController` doesn't wrap both `fetch()` and `resp.text()`. Fixed in v3 (kakao) and v1 (naver). Check via `journalctl --user -u workcafe-kakao-images --since "1h ago"`.
 - **SIGALRM NameError**: watchdog SIGALRM handler referenced wrong constant → swallowed by bare `except`. Fixed in kakao v3.
 - **Browser stuck (not Python)**: if CPU is high with no log output, kill via `just restart <name>` — systemd kills the whole cgroup including Chromium children.
+- **Retired with zero images** (fixed 2026-07-29, kakao v3 + naver v1): scrape state used to advance on what the *API* returned, ignoring whether any image byte reached disk. A blocked image CDN or dead egress made every download fail while the scraper walked the backlog, marking each page done / each cafe `exhausted` with nothing stored — permanent loss. `process_one_page` now raises `AllDownloadsFailed` when it attempted ≥1 download and none succeeded; the caller leaves scrape state untouched and exits after `MAX_DOWNLOAD_STRIKES` (3) such pages in a row so systemd restarts it. Regression test: `tests/test_image_download_failure.py`.
 
 Watchdog (`watchdog.py`) auto-restarts image scrapers silent > 30 min. Check status at `/api/watchdog-status` or `data/watchdog-status.json`.
 

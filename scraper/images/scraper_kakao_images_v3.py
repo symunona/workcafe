@@ -110,6 +110,7 @@ DELAY_BETWEEN_IMGS    = 0.2
 PAGE_TIMEOUT_SECS     = 3 * 60    # watchdog: abort a single page fetch after 3 min
 SESSION_REFRESH_EVERY = 100       # rebuild session (new UA + fresh TCP pool) every N pages
 MAX_ATTEMPT_COUNT     = 3         # flag cafe after this many page-1 zero-result attempts
+MAX_DOWNLOAD_STRIKES  = 3         # exit after this many consecutive all-downloads-failed pages
 
 # Region image-priority baseline (Phase 2). A freshly-marked region's kakao cafes
 # get kakao_scrape_state.priority=1 (set by the orchestrator). The picker serves
@@ -137,6 +138,17 @@ class CafeTimeout(Exception):
 
 class PersistentRateLimit(Exception):
     pass
+
+
+class AllDownloadsFailed(Exception):
+    """
+    The API returned photos for this page but every download attempt failed.
+
+    Raised instead of returning, so main() does NOT advance next_page / mark the
+    cafe exhausted. Without this the scraper walks the whole backlog while a
+    broken image CDN (403 wave) or dead egress makes every download fail, and
+    every page it touches is retired forever with zero images stored.
+    """
 
 
 def _alarm_handler(signum, frame):
@@ -446,6 +458,7 @@ def process_one_page(dbc, session, cafe_id, provider_id, metadata, page, ua=None
 
     all_local = list(metadata.get('local_images', []))
     new_downloads = 0
+    attempted = 0     # downloads actually started (excludes DB/disk skips)
     failed = 0
     seen_ids = set()
 
@@ -477,6 +490,7 @@ def process_one_page(dbc, session, cafe_id, provider_id, metadata, page, ua=None
             signal.alarm(0)
             break
 
+        attempted += 1
         img_bytes = download_bytes(session, resolved)
         if img_bytes is None:
             failed += 1
@@ -507,6 +521,14 @@ def process_one_page(dbc, session, cafe_id, provider_id, metadata, page, ua=None
         if local_path not in all_local:
             all_local.append(local_path)
         time.sleep(DELAY_BETWEEN_IMGS)
+
+    # Every download on this page failed — the page is unread, not empty. Bail out
+    # before touching metadata or scrape state so the page can be retried later.
+    if attempted and new_downloads == 0:
+        raise AllDownloadsFailed(
+            f"{cafe_id} p{page}: {attempted} photos found, 0 downloaded "
+            f"({failed} failures) — scrape state NOT advanced"
+        )
 
     # Persist cafe metadata
     metadata['local_images'] = all_local
@@ -540,6 +562,7 @@ def main():
     log.info(f"Session UA: {current_ua[:60]}…")
 
     pages_fetched = 0
+    download_strikes = 0            # consecutive pages where every download failed
 
     while not _shutdown.is_set():
         # ── Pick next cafe ────────────────────────────────────────────────────
@@ -595,6 +618,23 @@ def main():
             signal.alarm(0)
             log.warning(str(e))
             break
+        except AllDownloadsFailed as e:
+            # Photos were there, none could be fetched. Leave next_page/status
+            # untouched so the page is retried; a few of these in a row means the
+            # image CDN or the egress is broken, not the cafe.
+            signal.alarm(0)
+            download_strikes += 1
+            log.error(f"  {e} [strike {download_strikes}/{MAX_DOWNLOAD_STRIKES}]")
+            if download_strikes >= MAX_DOWNLOAD_STRIKES:
+                log.error(
+                    f"{download_strikes} consecutive pages downloaded NOTHING — image CDN "
+                    "or egress is broken. Exiting for systemd restart rather than walking "
+                    "the backlog retiring cafes with zero images."
+                )
+                session.close(); dbc.close(); sys.exit(1)
+            pages_fetched += 1
+            time.sleep(random.uniform(*DELAY_BETWEEN_CAFES))
+            continue
         except Exception as e:
             signal.alarm(0)
             log.error(f"Error {cafe_id} page {next_page}: {e}", exc_info=True)
@@ -605,6 +645,7 @@ def main():
             signal.alarm(0)
 
         pages_fetched += 1
+        download_strikes = 0
 
         # ── Region image-priority cap (breadth-first) ─────────────────────────
         # After downloading ~IMAGE_PRIORITY_FIRST_N images for a prioritized cafe,

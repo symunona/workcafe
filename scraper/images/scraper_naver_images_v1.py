@@ -361,6 +361,24 @@ async def fetch_one_page(browser_page, place_id: str, business_type: str,
 
 # ── Image download ────────────────────────────────────────────────────────────
 
+class AllDownloadsFailed(Exception):
+    """
+    The GraphQL page returned photos but every download attempt failed.
+
+    Raised instead of returning, so run() does NOT advance pages_fetched /
+    stale_count / mark the cafe exhausted. Without it a dead egress or a blocked
+    image CDN makes every download fail while the scraper still walks the whole
+    backlog, retiring cafes permanently with zero images stored.
+    """
+
+
+class PersistentDownloadFailure(Exception):
+    """Downloads failed on MAX_DOWNLOAD_STRIKES pages running — exit for restart."""
+
+
+MAX_DOWNLOAD_STRIKES = 3   # abort after this many consecutive all-failed pages
+
+
 def download_image(session: requests.Session, url: str) -> bytes | None:
     try:
         resp = session.get(url, timeout=20)
@@ -415,6 +433,7 @@ async def process_one_page(dbc, browser_page, http_session,
 
     all_local = list(metadata.get('local_images', []))
     new_downloads = 0
+    attempted = 0     # downloads actually started (excludes DB rows / disk backfills)
     failed = 0
 
     for ph in photos:
@@ -463,6 +482,7 @@ async def process_one_page(dbc, browser_page, http_session,
             log.warning(str(e))
             break
 
+        attempted += 1
         img_bytes = download_image(http_session, url)
         if img_bytes is not None:
             try:
@@ -493,6 +513,14 @@ async def process_one_page(dbc, browser_page, http_session,
 
         time.sleep(0.15)
 
+    # Every download on this page failed — the page is unread, not empty. Bail out
+    # before touching metadata or scrape state so the page can be retried later.
+    if attempted and new_downloads == 0:
+        raise AllDownloadsFailed(
+            f"{cafe_id} [{detected_type}]: {attempted} photos found, 0 downloaded "
+            f"({failed} failures) — scrape state NOT advanced"
+        )
+
     # Update cafe metadata
     metadata['local_images'] = all_local
     metadata['scraped_photos'] = db_count + new_downloads
@@ -521,6 +549,7 @@ async def run(args):
     pages_fetched = 0
     consecutive_crashes = 0
     MAX_CRASHES = 5
+    download_strikes = 0   # consecutive pages where every download failed
 
     BROWSER_ARGS = ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--no-zygote']
 
@@ -576,6 +605,20 @@ async def run(args):
                     business_type, cursor_state_json, navigated_for
                 )
                 consecutive_crashes = 0
+                download_strikes = 0
+            except AllDownloadsFailed as e:
+                # Photos were there, none could be fetched. Leave the scrape state
+                # untouched so the page is retried; several of these in a row means
+                # the image CDN or the egress is broken, not the cafe.
+                download_strikes += 1
+                log.error(f"  {e} [strike {download_strikes}/{MAX_DOWNLOAD_STRIKES}]")
+                if download_strikes >= MAX_DOWNLOAD_STRIKES:
+                    raise PersistentDownloadFailure(
+                        f"{download_strikes} consecutive pages downloaded NOTHING — image "
+                        "CDN or egress is broken; exiting for systemd restart rather than "
+                        "walking the backlog retiring cafes with zero images.")
+                await asyncio.sleep(random.uniform(*DELAY_BETWEEN_CAFES))
+                continue
             except BrowserDead as e:
                 consecutive_crashes += 1
                 log.warning(f"Browser crash #{consecutive_crashes}: {e!s:.120} — restarting browser")
