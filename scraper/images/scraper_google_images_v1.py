@@ -328,6 +328,10 @@ def download_image(session, url, save_path):
         return False
 
 
+class CafeAlreadyDone(Exception):
+    """Cafe already has images — nothing was requested, so do not pace."""
+
+
 class CaptchaHit(Exception):
     """CAPTCHA detected — caller should rotate proxy and rebuild browser."""
 
@@ -339,7 +343,12 @@ def process_cafe(dbc, page, session, cafe_id, provider_id, cafe_url, proxy, stat
     db_count = dbc.fetchval('SELECT COUNT(*) FROM images WHERE cafe_id=?', (cafe_id,))
     if db_count > 0 and not force:
         log.info(f"  Skip {cafe_id}: {db_count} images already in DB")
-        return db_count
+        # Sentinel, not a count: the caller must know this cafe cost us no
+        # request, so it can skip the anti-CAPTCHA sleep. Returning db_count
+        # here made a no-op indistinguishable from a download, and the run then
+        # slept 60-90s per already-done cafe — ~9.5 days per pass over 10.9k
+        # cafes, of which only a few hundred actually needed work.
+        raise CafeAlreadyDone(cafe_id)
 
     if not cafe_url:
         log.warning(f"  {cafe_id}: no URL stored, skipping")
@@ -515,6 +524,8 @@ def run(args):
         return s
 
     total = 0
+    skipped = 0
+    did_work = False
     consecutive_crashes = 0
     consecutive_captchas = 0
     MAX_CRASHES = 5
@@ -546,6 +557,14 @@ def run(args):
                 consecutive_crashes = 0
                 consecutive_captchas = 0
                 i += 1
+                did_work = True
+            except CafeAlreadyDone:
+                # No network request was made, so no pacing is owed. Advance
+                # immediately; this is what turns a 9.5-day pass into hours.
+                i += 1
+                skipped += 1
+                did_work = False
+                continue
             except CaptchaHit:
                 consecutive_captchas += 1
                 if consecutive_captchas >= MAX_CAPTCHAS:
@@ -620,9 +639,10 @@ def run(args):
                 continue
 
             if (i) % 10 == 0:
-                log.info(f"Progress: {i}/{len(rows)} scraped_cafes, {total} images total")
+                log.info(f"Progress: {i}/{len(rows)} scraped_cafes, {total} images total, "
+                         f"{skipped} skipped (no request)")
 
-            if i < len(rows) and not _shutdown.is_set():
+            if did_work and i < len(rows) and not _shutdown.is_set():
                 sleep_s = random.uniform(*SLEEP_BETWEEN_CAFES)
                 log.info(f"  sleeping {sleep_s:.0f}s")
                 time.sleep(sleep_s)
