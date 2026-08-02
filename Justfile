@@ -191,194 +191,63 @@ install-services:
         cd "$WDIR/frontend" && "$NODE_BIN/pnpm" install
     fi
 
-    write_unit() {
-        local name="$1"; local content="$2"
-        echo "$content" > "$UNIT_DIR/$name.service"
-        echo "  wrote $name.service"
-    }
-
-    write_unit workcafe-db-server "[Unit]
-    Description=Workcafe DB Server (SQLite socket)
-    After=network.target
-
-    [Service]
-    Type=simple
-    WorkingDirectory=$WDIR/scraper
-    Environment="PYTHONPATH=$WDIR/scraper/lib"
-    ExecStart=$VENV db_server.py
-    Restart=on-failure
-    RestartSec=3
-
-    [Install]
-    WantedBy=default.target"
-
-    write_unit workcafe-api "[Unit]
-    Description=Workcafe API (Go :8090)
-    After=network.target
-
-    [Service]
-    Type=simple
-    WorkingDirectory=$WDIR/api
-    ExecStartPre=-/usr/bin/pkill -x workcafe-api
-    ExecStartPre=/snap/bin/go build -o workcafe-api .
-    ExecStart=$WDIR/api/workcafe-api
-    Restart=on-failure
-    RestartSec=5
-    KillMode=control-group
-
-    [Install]
-    WantedBy=default.target"
-
-    write_unit workcafe-frontend "[Unit]
-    Description=Workcafe Frontend (Vite :5550)
-    After=workcafe-api.service
-
-    [Service]
-    Type=simple
-    WorkingDirectory=$WDIR/frontend
-    Environment=PATH=$NODE_BIN:/usr/local/bin:/usr/bin:/bin
-    ExecStart=$PNPM dev
-    Restart=on-failure
-    RestartSec=5
-
-    [Install]
-    WantedBy=default.target"
-
-    for provider in kakao google osm naver; do
-        case $provider in
-            kakao)  script="places/scraper_kakao_v2.py" ;;
-            google) script="places/scraper_google_v2.py" ;;
-            osm)    script="places/scraper_osm.py" ;;
-            naver)  script="places/scraper_naver.py" ;;
-        esac
-        write_unit "workcafe-scraper-$provider" "[Unit]
-    Description=Workcafe scraper: $provider
-    After=network.target
-
-    [Service]
-    Type=simple
-    WorkingDirectory=$WDIR/scraper
-    Environment="PYTHONPATH=$WDIR/scraper/lib"
-    ExecStart=$VENV ralph_loop.py $script
-    Restart=on-failure
-    RestartSec=10
-
-    [Install]
-    WantedBy=default.target"
-    done
-
-    write_unit workcafe-kakao-images "[Unit]
-    Description=Workcafe image scraper: kakao
-    After=workcafe-db-server.service
-    Requires=workcafe-db-server.service
-
-    [Service]
-    Type=simple
-    WorkingDirectory=$WDIR/scraper
-    Environment="PYTHONPATH=$WDIR/scraper/lib"
-    ExecStart=$VENV images/scraper_kakao_images_v3.py
-    Restart=on-failure
-    RestartSec=30
-
-    [Install]
-    WantedBy=default.target"
-
-    write_unit workcafe-naver-images "[Unit]
-    Description=Workcafe image scraper: naver
-    After=workcafe-db-server.service
-    Requires=workcafe-db-server.service
-
-    [Service]
-    Type=simple
-    WorkingDirectory=$WDIR/scraper
-    Environment="PYTHONPATH=$WDIR/scraper/lib"
-    ExecStart=$VENV images/scraper_naver_images_v1.py
-    Restart=on-failure
-    RestartSec=30
-
-    [Install]
-    WantedBy=default.target"
-
-    write_unit workcafe-google-images "[Unit]
-    Description=Workcafe image scraper: google
-    After=workcafe-db-server.service
-    Requires=workcafe-db-server.service
-
-    [Service]
-    Type=simple
-    WorkingDirectory=$WDIR/scraper
-    Environment="PYTHONPATH=$WDIR/scraper/lib"
-    ExecStart=$VENV images/scraper_google_images_v1.py
-    Restart=on-failure
-    RestartSec=30
-
-    [Install]
-    WantedBy=default.target"
-
-    write_unit workcafe-kakao-metadata "[Unit]
-    Description=Workcafe metadata scraper: kakao
-    After=workcafe-db-server.service
-    Requires=workcafe-db-server.service
-
-    [Service]
-    Type=simple
-    WorkingDirectory=$WDIR/scraper
-    Environment="PYTHONPATH=$WDIR/scraper/lib"
-    ExecStart=$VENV places/scraper_kakao_metadata_v1.py
-    Restart=on-failure
-    RestartSec=60
-
-    [Install]
-    WantedBy=default.target"
-
-    write_unit workcafe-naver-metadata "[Unit]
-    Description=Workcafe metadata scraper: naver
-    After=workcafe-db-server.service
-    Requires=workcafe-db-server.service
-
-    [Service]
-    Type=simple
-    WorkingDirectory=$WDIR/scraper
-    Environment="PYTHONPATH=$WDIR/scraper/lib"
-    ExecStart=$VENV places/scraper_naver_metadata_v1.py
-    Restart=on-failure
-    RestartSec=60
-
-    [Install]
-    WantedBy=default.target"
-
-    write_unit workcafe-pipeline "[Unit]
-    Description=Workcafe unified pipeline daemon (translate → merge, CPU LLM)
-    After=workcafe-db-server.service network.target
-
-    [Service]
-    Type=simple
-    WorkingDirectory=$WDIR
-    Environment=\"PYTHONPATH=$WDIR/scraper/lib\"
-    ExecStart=$VENV data-processing/pipeline_daemon.py --config $WDIR/data/pipeline.json
-    Restart=on-failure
-    RestartSec=10
-
-    [Install]
-    WantedBy=default.target"
-
-    systemctl --user daemon-reload
-    systemctl --user enable \
+    for svc in \
         workcafe-db-server workcafe-api workcafe-frontend \
         workcafe-scraper-kakao workcafe-scraper-google workcafe-scraper-osm workcafe-scraper-naver \
         workcafe-kakao-images workcafe-naver-images workcafe-google-images \
         workcafe-kakao-metadata workcafe-naver-metadata \
-        workcafe-pipeline
+        workcafe-pipeline; do
+        bash "$WDIR/scripts/install_service.sh" "$svc" "$WDIR"
+    done
     echo ""
     echo "Done. Run: just service all start"
+
+# Register a single service as a systemd user unit (writes, enables, reloads)
+# Usage: just install-service api   (short name or full unit name, e.g. workcafe-api)
+[group('Init / Setup')]
+install-service name:
+    bash "{{ justfile_directory() }}/scripts/install_service.sh" {{ name }} "{{ justfile_directory() }}"
 
 
 # ── Services ─────────────────────────────────────────────────────────────────
 
-# Start web services (API and frontend) for local development
+# Start web services (API and frontend). Detects how the frontend should be served:
+#   1. nginx (public deploy, frontend/dist built)  → start API as systemd service only
+#   2. workcafe-frontend systemd unit installed    → start api + frontend via systemd
+#   3. otherwise                                   → run api + vite dev server in foreground
 [group('Services')]
-start:
+start: serve
+
+# Alias for start (auto-detects nginx / systemd / dev mode)
+[group('Services')]
+dev: serve
+
+# Alias for start (auto-detects nginx / systemd / dev mode)
+[group('Services')]
+serve:
     #!/usr/bin/env bash
+    set -euo pipefail
+    WDIR="$(pwd)"
+
+    # 1. Public deploy: nginx site + built dist → nginx serves statics, only API needed
+    if [ -f /etc/nginx/sites-enabled/workcafe ] && [ -d "$WDIR/frontend/dist" ]; then
+        echo "Detected: nginx public deploy (frontend/dist). Starting API only."
+        just service api start
+        echo "Frontend served by nginx → https://workcafe.c.tmpx.space"
+        exit 0
+    fi
+
+    # 2. systemd frontend unit installed → run both as services
+    if [ -f "$HOME/.config/systemd/user/workcafe-frontend.service" ]; then
+        echo "Detected: systemd frontend unit. Starting api + frontend services."
+        just service api start
+        just service frontend start
+        just status
+        exit 0
+    fi
+
+    # 3. Fallback: foreground dev run
+    echo "Detected: no nginx deploy, no systemd frontend unit — running dev mode in foreground."
     cd api && go build -o workcafe-api . && ./workcafe-api &
     API_PID=$!
     trap "kill $API_PID 2>/dev/null" EXIT
