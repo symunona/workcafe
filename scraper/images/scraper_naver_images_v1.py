@@ -100,6 +100,14 @@ class BrowserDead(Exception):
     """Raised when the Playwright browser process has crashed."""
 
 
+class CaptchaBlock(Exception):
+    """Raised when Naver serves its captcha wall — the exit IP is flagged."""
+
+
+class PersistentBlock(Exception):
+    """Raised when captcha persists past the last backoff stage — exit for restart."""
+
+
 def _sigterm(sig, frame):
     log.info("SIGTERM received — finishing current page then exiting.")
     _shutdown.set()
@@ -146,8 +154,22 @@ STALE_PAGES_LIMIT = 3
 MAX_ATTEMPT_COUNT  = 3   # flag cafe after this many page-1 zero-result attempts
 
 DELAY_BETWEEN_PAGES = 0.8
-DELAY_BETWEEN_CAFES = (2.0, 4.0)
+DELAY_BETWEEN_CAFES = (4.0, 8.0)   # gentle: keep the clean egress IP unflagged
 RATE_LIMIT_SLEEP    = 120  # seconds to sleep on 429; Naver IP bans last ~30+ min
+
+# Naver serves an HTML captcha wall (HTTP 405, body <head title="captcha">) once
+# the exit IP is flagged. This box's home (mobile) IP got flagged in Jun 2026.
+# Tor is NOT usable here: Naver blocks the entire public Tor exit list (verified
+# 5/5 exits captcha'd), and this box's carrier DPI-blocks Tor anyway. Instead we
+# egress through a clean datacenter IP: a persistent SOCKS5 tunnel to the
+# `taskbot` tailnet node (Hetzner), exposed locally on 127.0.0.1:1080 by the
+# workcafe-taskbot-socks systemd user service. Naver returns HTTP 200 through it.
+# On a captcha we can't rotate (single egress IP), so we back off (staged) and
+# relaunch the browser for fresh cookies; past the last stage raise
+# PersistentBlock → process exit → systemd restart (and pace gently to avoid
+# flagging the clean IP in the first place).
+EGRESS_SOCKS     = os.environ.get('WORKCAFE_NAVER_SOCKS', 'socks5://127.0.0.1:1080')
+CAPTCHA_BACKOFF  = [60, 600, 3600]   # 1 min → 10 min → 1 h → restart
 
 # Mobile UA avoids the desktop-headless ban Naver applies to repeated requests
 MOBILE_UA = ('Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) '
@@ -277,12 +299,16 @@ async def _graphql_call(browser_page, cursor_state: list, place_id: str,
         return None
 
     status = result.get('status')
+    body   = (result.get('text') or '')
+    # Captcha wall: HTTP 405 with an HTML body, or any body mentioning captcha.
+    if status == 405 or 'captcha' in body.lower():
+        raise CaptchaBlock(f"status={status} body={body[:80]!r}")
     if status == 429:
         log.warning(f"  GraphQL 429, sleeping {RATE_LIMIT_SLEEP}s")
         await asyncio.sleep(RATE_LIMIT_SLEEP)
         return None
     if status != 200 or result.get('error'):
-        log.warning(f"  GraphQL status {status}: {result.get('error', '')} {result.get('text', '')}")
+        log.warning(f"  GraphQL status {status}: {result.get('error', '')} {body}")
         return None
 
     data = result.get('data')
@@ -308,6 +334,8 @@ async def navigate_for_cafe(browser_page, place_id: str, business_type: str,
     for attempt in range(3):
         try:
             resp = await browser_page.goto(nav_url, wait_until='domcontentloaded', timeout=25000)
+            if resp and resp.status == 405:
+                raise CaptchaBlock(f"nav 405 for {place_id}")
             if resp and resp.status == 429:
                 log.warning(f"  429 on nav for {place_id}, sleeping {RATE_LIMIT_SLEEP}s")
                 await asyncio.sleep(RATE_LIMIT_SLEEP)
@@ -315,6 +343,8 @@ async def navigate_for_cafe(browser_page, place_id: str, business_type: str,
             navigated_for.add(key)
             await asyncio.sleep(2.0)
             return True
+        except CaptchaBlock:
+            raise
         except Exception as e:
             err = str(e)
             if any(s in err for s in ('Connection closed', 'Browser closed', 'Target closed', 'pipe closed', 'browser has been closed')):
@@ -550,11 +580,19 @@ async def run(args):
     consecutive_crashes = 0
     MAX_CRASHES = 5
     download_strikes = 0   # consecutive pages where every download failed
+    captcha_strikes = 0   # consecutive captcha blocks; indexes CAPTCHA_BACKOFF
 
     BROWSER_ARGS = ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--no-zygote']
 
     async def make_browser(pw):
-        b = await pw.chromium.launch(headless=True, args=BROWSER_ARGS)
+        # Always egress through the taskbot SOCKS tunnel (clean datacenter IP).
+        # No direct fallback: if the tunnel is down the launch raises and the
+        # process exits (systemd restarts) rather than silently scraping from the
+        # flagged home IP — which the metadata scrapers also use.
+        b = await pw.chromium.launch(
+            headless=True, args=BROWSER_ARGS,
+            proxy={'server': EGRESS_SOCKS},
+        )
         ctx = await b.new_context(user_agent=MOBILE_UA, locale='ko-KR')
         pg = await ctx.new_page()
         return b, ctx, pg
@@ -606,6 +644,26 @@ async def run(args):
                 )
                 consecutive_crashes = 0
                 download_strikes = 0
+                captcha_strikes = 0
+            except CaptchaBlock as e:
+                # Clean egress IP got flagged. We can't rotate (single IP), so back
+                # off (staged) to let it cool, then relaunch the browser for fresh
+                # cookies. Past the last stage, exit for a systemd restart.
+                if captcha_strikes >= len(CAPTCHA_BACKOFF):
+                    raise PersistentBlock(
+                        f"captcha persisted past {len(CAPTCHA_BACKOFF)} backoff stages: {e!s:.80}")
+                wait = CAPTCHA_BACKOFF[captcha_strikes]
+                captcha_strikes += 1
+                log.warning(f"Captcha block #{captcha_strikes} ({e!s:.80}) — "
+                            f"sleeping {wait}s, relaunching browser")
+                await asyncio.sleep(wait)
+                try:
+                    await browser.close()
+                except Exception:
+                    pass
+                browser, context, browser_page = await make_browser(pw)
+                navigated_for.clear()
+                continue
             except AllDownloadsFailed as e:
                 # Photos were there, none could be fetched. Leave the scrape state
                 # untouched so the page is retried; several of these in a row means

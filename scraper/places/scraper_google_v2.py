@@ -248,13 +248,15 @@ def main():
     coords_to_process = coords[args.start_step:]
 
     with sync_playwright() as p:
-        try:
-            browser = p.chromium.launch(
-                headless=True,
-                proxy={"server": "socks5://127.0.0.1:9050"}
-            )
-        except Exception:
-            browser = p.chromium.launch(headless=True)
+        # Always egress through Tor (taskbot node, since local Tor is DPI-blocked
+        # on this box's uplink). No direct fallback: launching without the proxy
+        # would silently scrape from the home IP and burn it. If the relay is
+        # down, fail hard so systemd restarts once it's back.
+        egress_socks = os.environ.get("WORKCAFE_EGRESS_SOCKS", "socks5://100.96.124.62:9050")
+        browser = p.chromium.launch(
+            headless=True,
+            proxy={"server": egress_socks}
+        )
 
         context = browser.new_context(
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",

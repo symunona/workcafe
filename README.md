@@ -86,11 +86,14 @@ pnpm dev  # Serves on :5550
 
 Each tagger script has a `TAGGER` constant (e.g. `ram_plus_v2`). **Bump the version whenever you modify tag lists, scoring logic, or models** — this lets us identify which images need re-tagging after a change.
 
-| Tagger | Current Version | What changed |
-|--------|----------------|--------------|
-| `tag_images_ram.py` | `ram_plus_v3` | Added food/drink/amenity/pet/ambiance tags; fixed eggplant→plant bug; scene tags |
-| `tag_images_clip.py` | `clip_v1` | Initial version |
-| `tag_images_yolo.py` | `yolo_oiv7_v1` | Initial version |
+**The live classifier is RAM++ (Recognize Anything Plus), swin_large 14M** — `scripts/tag_images_ram.py`,
+started by `just image-pipeline` (and by `just scraper-start`). Every other tagger below is legacy.
+
+| Tagger | Status | Current Version | What changed |
+|--------|--------|----------------|--------------|
+| `tag_images_ram.py` | **LIVE** | `ram_plus_v3` | Added food/drink/amenity/pet/ambiance tags; fixed eggplant→plant bug; scene tags |
+| `tag_images_clip.py` | legacy — experiments only, 0 prod rows | `clip_v1` | Initial version |
+| `tag_images_yolo.py` | removed — script and recipe deleted | `yolo_oiv7_v1` | Initial version |
 
 To find images tagged before a change (e.g. missing scene tags):
 ```sql

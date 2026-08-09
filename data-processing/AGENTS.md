@@ -139,7 +139,7 @@ SNAPSHOT=$(python scripts/create_tag_snapshot.py --n 100 | tail -1)
 # Or full dataset:
 SNAPSHOT=$(python scripts/create_tag_snapshot.py --n all | tail -1)
 # Custom output path:
-python scripts/create_tag_snapshot.py --n 100 --output data/seoul/history/clean_yolo_n100.db
+python scripts/create_tag_snapshot.py --n 100 --output data/seoul/history/clean_ram_n100.db
 # From a different source DB:
 python scripts/create_tag_snapshot.py --n 100 --from-db data/seoul/clean.db
 ```
@@ -150,14 +150,18 @@ Copies: `clean_cafes`, `cafe_chains`, `scraped_cafes`, `images`, creates empty `
 # 1. Create snapshot
 SNAPSHOT=$(python scripts/create_tag_snapshot.py --n 100 | tail -1)
 
-# 2. Tag images (YOLOv8 OIV7)
-python scripts/tag_images_yolo.py --from-db "$SNAPSHOT" --conf 0.25
+# 2. Tag images with RAM++ (the live classifier — swin_large 14M, GPU)
+python scripts/tag_images_ram.py --from-db "$SNAPSHOT" --n all
 
 # 3. Roll up image tags → clean_cafes.tags (makes tags visible in map filter)
 python scripts/tag_cafes_rollup.py --db "$SNAPSHOT"
 ```
 
-Or in one shot: `just tag-images-yolo 100 0.25`
+Or in one shot: `just tag-images-ram 100`
+
+Production tagging of clean.db itself is `just image-pipeline` (same script, tmux + GPU,
+skips already-tagged images). `tag_images_yolo.py` was deleted; `tag_images_clip.py` is
+legacy and must only ever run against a snapshot.
 
 Always make scripts parametric, so they can be ran:
 - on a subset of data - always start with the export first using `create_tag_snapshot.py` - e.g. 100 cafes limit. (always copy the belonging scraped cafe data and chains over too!)

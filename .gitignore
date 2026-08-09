@@ -1,7 +1,6 @@
 
 # Data directory
 data/
-data-2/
 
 scraper/google-proxy-stats.json
 scraper/images/google-proxy-stats.json

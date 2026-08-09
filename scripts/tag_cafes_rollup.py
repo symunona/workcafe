@@ -3,7 +3,8 @@
 Roll up image_tags → clean_cafes.tags
 
 Writes a JSON object {tag: image_count} to clean_cafes.tags for every cafe
-that has at least one tagged image.  Run after tag_images_clip.py.
+that has at least one tagged image.  Run after the tagger — in production that is
+tag_images_ram.py (RAM++, the live classifier); tag_images_clip.py is legacy.
 
 Run from project root:
     python scripts/tag_cafes_rollup.py

@@ -2,9 +2,9 @@ import os
 import logging
 import shutil
 
-# Absolute path to the data root being monitored
+# Absolute path to the data root being monitored (project root, same as utils.DATA_DIR)
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(_THIS_DIR, '..', 'data', 'seoul')
+DATA_DIR = os.path.join(_THIS_DIR, '..', '..', 'data', 'seoul')
 DATA_DIR = os.path.normpath(DATA_DIR)
 
 MIN_FREE_GB = 4.0

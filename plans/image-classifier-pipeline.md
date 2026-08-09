@@ -1,6 +1,16 @@
-# Image Classifier Pipeline
+# Image Classifier Pipeline — SUPERSEDED (historical)
 
-## Model
+> **This plan is NOT what runs.** CLIP was replaced by RAM++ on 2026-04-29 and
+> never tagged a single production row (`SELECT COUNT(*) FROM image_tags WHERE
+> tagger='clip_v1'` → 0).
+>
+> **The live classifier is RAM++ (Recognize Anything Plus), swin_large 14M**, run by
+> `just image-pipeline` → `scripts/tag_images_ram.py`, tagger id `ram_plus_v3`.
+> See README "Image Processing Versions".
+>
+> Kept for the threshold/tag-vocabulary history below. Do not treat as current.
+
+## Model (superseded)
 CLIP ViT-B/32 (`openai/clip-vit-base-patch32`) via HuggingFace transformers.
 Runs on CUDA (GTX 1050 Ti, 4GB VRAM). torch 2.6.0+cu124.
 

@@ -926,6 +926,8 @@ clean-image-tags db:
     COUNT=$(sqlite3 {{db}} "SELECT COUNT(*) FROM image_tags;")
     echo "Done. Rows remaining: $COUNT"
 
+# LEGACY / EXPERIMENTS ONLY — CLIP is NOT the live classifier.
+# Production tagging is RAM++ via `just image-pipeline` (scripts/tag_images_ram.py).
 # Create a snapshot from clean.db, tag it with CLIP, roll up to clean_cafes.tags.
 # clean.db is never modified.
 # n: number of clean cafes (integer or 'all')

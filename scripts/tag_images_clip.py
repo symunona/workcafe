@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
 """
-CLIP image tagger — tags cafe images, stores results in image_tags table.
+CLIP image tagger — LEGACY, NOT THE LIVE CLASSIFIER.
+
+The production classifier is RAM++ (Recognize Anything Plus, swin_large 14M):
+scripts/tag_images_ram.py, tagger id ram_plus_v3, started by `just image-pipeline`.
+This script has never written a production row (0 rows with tagger='clip_v1').
+Kept for threshold experiments on snapshots only — never point it at clean.db.
+
+Tags cafe images, stores results in image_tags table.
 
 Run from project root:
     python scripts/tag_images_clip.py
