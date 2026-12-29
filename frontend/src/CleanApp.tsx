@@ -14,6 +14,7 @@ import { SnapshotSelector, useSnapshot } from './components/SnapshotSelector'
 import { TagBrowserOverlay } from './components/TagBrowserOverlay'
 import { AboutModal } from './components/AboutModal'
 import { SeoulSubwayLayer } from './components/SeoulSubwayLayer'
+import { BaseMapLayer } from './components/BaseMapLayer'
 import { ScrapeCoverageLayer, type CoverageResponse } from './components/ScrapeCoverageLayer'
 
 declare const __GIT_SHA__: string
@@ -996,17 +997,11 @@ export default function CleanApp() {
         className="w-full h-full"
         zoomControl={false}
       >
-        <TileLayer
-          attribution='&copy; <a href="https://carto.com/">CARTO</a>'
-          url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-          subdomains="abcd"
-          maxZoom={20}
-        />
+        <BaseMapLayer />
         {showTransitLayer && (
           <TileLayer
             attribution='Map data: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors | Style: &copy; <a href="https://www.OpenRailwayMap.org">OpenRailwayMap</a> (CC-BY-SA)'
-            url="https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png"
-            subdomains="abcd"
+            url="https://tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png"
             maxZoom={19}
             opacity={0.7}
           />

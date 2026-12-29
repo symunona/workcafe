@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useMemo, useCallback } from 'react'
-import { MapContainer, TileLayer, CircleMarker, useMapEvents } from 'react-leaflet'
+import { MapContainer, CircleMarker, useMapEvents } from 'react-leaflet'
+import { BaseMapLayer } from './components/BaseMapLayer'
 import 'leaflet/dist/leaflet.css'
 import type { Cafe } from './types'
 import { isOpenNow, imageCount, providerColor, hasImage, hasMultipleImages } from './utils'
@@ -279,12 +280,7 @@ export default function App() {
         className="w-full h-full"
         zoomControl={false}
       >
-        <TileLayer
-          attribution='&copy; <a href="https://carto.com/">CARTO</a>'
-          url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-          subdomains="abcd"
-          maxZoom={20}
-        />
+        <BaseMapLayer />
         <ViewportTracker onBoundsChange={handleBoundsChange} />
         {filtered.map(c => {
           const isSelected = selectedCafe?.id === c.id;
