@@ -12,7 +12,7 @@ build-public:
     set -euo pipefail
     WDIR="$(pwd)"
     NODE_BIN="$HOME/.nvm/versions/node/v22.21.1/bin"
-    PNPM="$NODE_BIN/pnpm"
+    PNPM="$(command -v pnpm || echo "$NODE_BIN/pnpm")"
     echo "Building public frontend (VITE_IS_PUBLIC=true)..."
     cd "$WDIR/frontend"
     VITE_IS_PUBLIC=true "$PNPM" build
@@ -169,7 +169,7 @@ install-services:
     WDIR="$(pwd)"
     UNIT_DIR="$HOME/.config/systemd/user"
     NODE_BIN="$HOME/.nvm/versions/node/v22.21.1/bin"
-    PNPM="$NODE_BIN/pnpm"
+    PNPM="$(command -v pnpm || echo "$NODE_BIN/pnpm")"
     mkdir -p "$UNIT_DIR"
 
     # Create venv if missing
