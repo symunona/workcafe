@@ -15,6 +15,7 @@ import { TagBrowserOverlay } from './components/TagBrowserOverlay'
 import { AboutModal } from './components/AboutModal'
 import { SeoulSubwayLayer } from './components/SeoulSubwayLayer'
 import { BaseMapLayer } from './components/BaseMapLayer'
+import { fetchCafe } from './cafeCache'
 import { ScrapeCoverageLayer, type CoverageResponse } from './components/ScrapeCoverageLayer'
 
 declare const __GIT_SHA__: string
@@ -622,14 +623,15 @@ export default function CleanApp() {
 
   useEffect(() => {
     if (!selectedId) return
-    fetch(apiUrl(`/api/clean_cafe?id=${encodeURIComponent(selectedId)}`))
-      .then(r => r.json())
+    let stale = false
+    fetchCafe(apiUrl(`/api/clean_cafe?id=${encodeURIComponent(selectedId)}`))
       .then(data => {
         const lat = data?.avg_lat ?? data?.lat
         const lon = data?.avg_lon ?? data?.lon
-        if (lat && lon) setMapTarget([lat, lon])
+        if (!stale && lat && lon) setMapTarget([lat, lon])
       })
       .catch(() => {})
+    return () => { stale = true }
   }, [selectedId, snapshot]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const abortRef = useRef<AbortController | null>(null)

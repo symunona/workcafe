@@ -117,6 +117,8 @@ export interface CleanCafe {
   chain_name_english?: string
   image_count: number
   // detail view only
+  avg_lat?: number
+  avg_lon?: number
   sources?: SourceCafe[]
   all_images?: ImageInfo[]
   metadata?: any

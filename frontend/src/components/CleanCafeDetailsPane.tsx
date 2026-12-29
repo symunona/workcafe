@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo, useRef, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { CleanCafe, ImageInfo, SourceCafe } from '../types'
 import { PROVIDER_COLORS } from '../utils'
+import { fetchCafe, getCachedCafe } from '../cafeCache'
 import { useSnapshot } from './SnapshotSelector'
 
 interface Props {
@@ -55,16 +56,21 @@ export function CleanCafeDetailsPane({ cafeId, onClose, activeTags, starredTags,
   const { favIds: favPhotoIds, toggle: toggleFavPhoto } = useFavoritePhotos()
 
   useEffect(() => {
-    setLoading(true)
-    setCafe(null)
+    const url = apiUrl(`/api/clean_cafe?id=${encodeURIComponent(cafeId)}`)
+    const cached = getCachedCafe(url)
+    setLoading(!cached)
+    setCafe(cached)
     setError(false)
     setTagFilter(null)
     setExpanded(false)
     setLightboxActiveId(null)
-    fetch(apiUrl(`/api/clean_cafe?id=${encodeURIComponent(cafeId)}`))
-      .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json() })
-      .then(data => { setCafe(data); setLoading(false) })
-      .catch(() => { setError(true); setLoading(false) })
+    if (cached) return
+    // A slow response must not replace a cafe selected after it
+    let stale = false
+    fetchCafe(url)
+      .then(data => { if (!stale) { setCafe(data); setLoading(false) } })
+      .catch(() => { if (!stale) { setError(true); setLoading(false) } })
+    return () => { stale = true }
   }, [cafeId, snapshot]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const allImages = cafe?.all_images ?? []

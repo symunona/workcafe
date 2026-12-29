@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useMemo } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import type { CleanCafe } from '../types'
 import { PROVIDER_COLORS } from '../utils'
+import { fetchCafe, getCachedCafe } from '../cafeCache'
 import { useSnapshot } from './SnapshotSelector'
 import { TaggedImage } from './TaggedImage'
 
@@ -20,11 +21,16 @@ export function CafeDetailsPage({ activeTags }: { activeTags?: Set<string> }) {
   )
 
   useEffect(() => {
-    setLoading(true)
-    fetch(apiUrl(`/api/clean_cafe?id=${encodeURIComponent(id || '')}`))
-      .then(r => r.json())
-      .then(data => { setCafe(data); setLoading(false) })
-      .catch(() => setLoading(false))
+    const url = apiUrl(`/api/clean_cafe?id=${encodeURIComponent(id || '')}`)
+    const cached = getCachedCafe(url)
+    setCafe(cached)
+    setLoading(!cached)
+    if (cached) return
+    let stale = false
+    fetchCafe(url)
+      .then(data => { if (!stale) { setCafe(data); setLoading(false) } })
+      .catch(() => { if (!stale) setLoading(false) })
+    return () => { stale = true }
   }, [id, snapshot]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const [activeTagFilter, setActiveTagFilter] = useState<Set<string>>(() => new Set(activeTags))
