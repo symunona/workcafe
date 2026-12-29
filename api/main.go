@@ -855,7 +855,21 @@ func main() {
 
 	mux := http.NewServeMux()
 
-	mux.Handle("/images/", http.StripPrefix("/images/", http.FileServer(http.Dir(dataDir))))
+	// Images: tar shards first (one pread, no per-image inode), raw files as
+	// fallback. See blobstore.go; with no index present this is the old path.
+	blobIndex := os.Getenv("BLOB_INDEX")
+	if blobIndex == "" {
+		blobIndex = dataDir + "/blobs.db"
+	}
+	shardDir := os.Getenv("BLOB_SHARDS")
+	if shardDir == "" {
+		shardDir = dataDir + "/shards"
+	}
+	var imageHandler http.Handler = http.FileServer(http.Dir(dataDir))
+	if bs := newBlobStore(blobIndex, shardDir, imageHandler); bs != nil {
+		imageHandler = bs
+	}
+	mux.Handle("/images/", http.StripPrefix("/images/", imageHandler))
 
 	// ── GET /api/snapshots ────────────────────────────────────────────────────
 	mux.HandleFunc("/api/snapshots", func(w http.ResponseWriter, r *http.Request) {
